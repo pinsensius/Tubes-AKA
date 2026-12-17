@@ -1,0 +1,443 @@
+import React, { useMemo, useState } from 'react';
+import type { Destination } from '../types/graph';
+import { buildTourismGraph } from '../algorithms/graphBuilder';
+import { dfsIterative, dfsRecursive } from '../algorithms/dfs';
+
+interface Props {
+  destinations: Destination[];
+  radiusKm: number;
+  onRadiusChange: (r: number) => void;
+}
+
+export const RoutePlannerScreen: React.FC<Props> = ({
+  destinations,
+  radiusKm,
+  onRadiusChange,
+}) => {
+  const cities = useMemo(
+    () => ['Semua Kota', ...Array.from(new Set(destinations.map((d) => d.city)))],
+    [destinations]
+  );
+
+  const [selectedCity, setSelectedCity] = useState<string>('Bandung');
+  const [activeMode, setActiveMode] = useState<'iterative' | 'recursive'>('iterative');
+
+  const filteredDestinations = useMemo(() => {
+    if (selectedCity === 'Semua Kota') return destinations;
+    return destinations.filter((d) => d.city === selectedCity);
+  }, [destinations, selectedCity]);
+
+  const [startId, setStartId] = useState<number>(
+    () => filteredDestinations[0]?.id ?? destinations[0]?.id ?? 1
+  );
+  const [targetId, setTargetId] = useState<number>(
+    () => filteredDestinations[Math.min(10, filteredDestinations.length - 1)]?.id ?? 2
+  );
+
+  const handleCityChange = (city: string) => {
+    setSelectedCity(city);
+    const nextList =
+      city === 'Semua Kota' ? destinations : destinations.filter((d) => d.city === city);
+    if (nextList.length >= 2) {
+      setStartId(nextList[0].id);
+      setTargetId(nextList[Math.min(10, nextList.length - 1)].id);
+    }
+  };
+
+  const graph = useMemo(
+    () => buildTourismGraph(filteredDestinations, radiusKm),
+    [filteredDestinations, radiusKm]
+  );
+
+  const iterativeRes = useMemo(() => {
+    if (!graph.adjList.has(startId) || !graph.adjList.has(targetId)) return null;
+    return dfsIterative(graph.adjList, startId, targetId);
+  }, [graph, startId, targetId]);
+
+  const recursiveRes = useMemo(() => {
+    if (!graph.adjList.has(startId) || !graph.adjList.has(targetId)) return null;
+    return dfsRecursive(graph.adjList, startId, targetId);
+  }, [graph, startId, targetId]);
+
+  const activeResult = activeMode === 'iterative' ? iterativeRes : recursiveRes;
+
+  const destMap = useMemo(() => {
+    const map = new Map<number, Destination>();
+    destinations.forEach((d) => map.set(d.id, d));
+    return map;
+  }, [destinations]);
+
+  const totalPackagePrice = useMemo(() => {
+    if (!activeResult?.connected) return 0;
+    return activeResult.path.reduce((sum, id) => sum + (destMap.get(id)?.price ?? 0), 0);
+  }, [activeResult, destMap]);
+
+  const svgPoints = useMemo(() => {
+    if (filteredDestinations.length === 0) return new Map<number, { x: number; y: number }>();
+    const lats = filteredDestinations.map((d) => d.lat);
+    const longs = filteredDestinations.map((d) => d.long);
+    const minLat = Math.min(...lats);
+    const maxLat = Math.max(...lats);
+    const minLong = Math.min(...longs);
+    const maxLong = Math.max(...longs);
+
+    const pad = 32;
+    const w = 640 - pad * 2;
+    const h = 400 - pad * 2;
+
+    const map = new Map<number, { x: number; y: number }>();
+    filteredDestinations.forEach((d) => {
+      const nx = maxLong === minLong ? 0.5 : (d.long - minLong) / (maxLong - minLong);
+      const ny = maxLat === minLat ? 0.5 : (d.lat - minLat) / (maxLat - minLat);
+      map.set(d.id, {
+        x: pad + nx * w,
+        y: pad + (1 - ny) * h,
+      });
+    });
+    return map;
+  }, [filteredDestinations]);
+
+  const backgroundEdges = useMemo(() => {
+    const lines: React.ReactNode[] = [];
+    const step = Math.max(1, Math.floor(graph.edgeCount / 3000));
+    let seen = 0;
+
+    for (const [uId, edges] of graph.adjList.entries()) {
+      const p1 = svgPoints.get(uId);
+      if (!p1) continue;
+      for (const edge of edges) {
+        if (uId >= edge.to) continue;
+        seen++;
+        if (seen % step !== 0) continue;
+        const p2 = svgPoints.get(edge.to);
+        if (!p2) continue;
+        lines.push(
+          <line
+            key={`${uId}-${edge.to}`}
+            x1={p1.x}
+            y1={p1.y}
+            x2={p2.x}
+            y2={p2.y}
+            stroke="#cbd5e1"
+            strokeWidth={0.8}
+            strokeOpacity={0.55}
+          />
+        );
+      }
+    }
+    return lines;
+  }, [graph, svgPoints]);
+
+  const pathSet = useMemo(() => new Set(activeResult?.path ?? []), [activeResult]);
+
+  return (
+    <div className="space-y-6">
+      <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              Cek Keterhubungan Rute Wisata
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Pilih lokasi awal dan tujuan untuk menyusun paket wisata yang saling terhubung.
+            </p>
+          </div>
+
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-1 text-xs">
+            <button
+              onClick={() => setActiveMode('iterative')}
+              className={`px-3 py-1.5 rounded-md font-medium transition cursor-pointer ${
+                activeMode === 'iterative'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              DFS Iteratif
+            </button>
+            <button
+              onClick={() => setActiveMode('recursive')}
+              className={`px-3 py-1.5 rounded-md font-medium transition cursor-pointer ${
+                activeMode === 'recursive'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              DFS Rekursif
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2 border-t border-slate-100">
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">Wilayah Kota</label>
+            <select
+              value={selectedCity}
+              onChange={(e) => handleCityChange(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-600 focus:outline-none"
+            >
+              {cities.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              Destinasi Awal
+            </label>
+            <select
+              value={startId}
+              onChange={(e) => setStartId(Number(e.target.value))}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-600 focus:outline-none"
+            >
+              {filteredDestinations.map((d) => (
+                <option key={d.id} value={d.id}>
+                  #{d.id} - {d.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              Destinasi Tujuan
+            </label>
+            <select
+              value={targetId}
+              onChange={(e) => setTargetId(Number(e.target.value))}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-600 focus:outline-none"
+            >
+              {filteredDestinations.map((d) => (
+                <option key={d.id} value={d.id}>
+                  #{d.id} - {d.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <div className="flex justify-between text-xs font-medium text-slate-700 mb-1.5 tabular-nums">
+              <span>Jarak Maksimal Antar-Titik</span>
+              <span className="text-blue-600 font-semibold">{radiusKm} km</span>
+            </div>
+            <input
+              type="range"
+              min={3}
+              max={160}
+              value={radiusKm}
+              onChange={(e) => onRadiusChange(Number(e.target.value))}
+              className="w-full accent-blue-600 mt-2"
+            />
+            <div className="flex justify-between text-[11px] text-slate-400 mt-1">
+              <span>3 km</span>
+              <span>160 km</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {iterativeRes && recursiveRes && (
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+          <div className="px-5 py-3 bg-slate-50/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 font-semibold">
+              <span
+                className={`w-2.5 h-2.5 rounded-full ${
+                  activeResult?.connected ? 'bg-emerald-500' : 'bg-rose-500'
+                }`}
+              />
+              <span className={activeResult?.connected ? 'text-emerald-700' : 'text-rose-700'}>
+                {activeResult?.connected
+                  ? `Rute Ditemukan (${activeResult.path.length} Destinasi)`
+                  : 'Rute Tidak Terhubung pada Radius Ini'}
+              </span>
+            </div>
+            <span className="text-slate-500 tabular-nums">
+              Graf aktif: {graph.vertexCount} simpul dan {graph.edgeCount.toLocaleString('id-ID')}{' '}
+              jalur penghubung
+            </span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs tabular-nums">
+              <thead className="border-b border-slate-200 text-slate-500 bg-white">
+                <tr>
+                  <th className="px-5 py-3 font-semibold">Metode DFS</th>
+                  <th className="px-5 py-3 font-semibold">Jumlah Pemberhentian</th>
+                  <th className="px-5 py-3 font-semibold">Simpul Dikunjungi</th>
+                  <th className="px-5 py-3 font-semibold">Total Operasi</th>
+                  <th className="px-5 py-3 font-semibold">Tinggi Stack Maks</th>
+                  <th className="px-5 py-3 font-semibold">Jarak Tempuh</th>
+                  <th className="px-5 py-3 font-semibold">Estimasi Tiket</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                <tr className={activeMode === 'iterative' ? 'bg-blue-50/40' : ''}>
+                  <td className="px-5 py-3 font-semibold text-slate-900">
+                    Iteratif (Explicit Stack)
+                  </td>
+                  <td className="px-5 py-3">{iterativeRes.path.length} tempat</td>
+                  <td className="px-5 py-3">{iterativeRes.visitedCount} destinasi</td>
+                  <td className="px-5 py-3">{iterativeRes.operations.toLocaleString('id-ID')}</td>
+                  <td className="px-5 py-3">{iterativeRes.maxStackDepth}</td>
+                  <td className="px-5 py-3">
+                    {iterativeRes.connected ? `${iterativeRes.totalDistanceKm.toFixed(1)} km` : '-'}
+                  </td>
+                  <td className="px-5 py-3">
+                    {iterativeRes.connected
+                      ? `Rp ${iterativeRes.path
+                          .reduce((s, id) => s + (destMap.get(id)?.price ?? 0), 0)
+                          .toLocaleString('id-ID')}`
+                      : '-'}
+                  </td>
+                </tr>
+                <tr className={activeMode === 'recursive' ? 'bg-blue-50/40' : ''}>
+                  <td className="px-5 py-3 font-semibold text-slate-900">
+                    Rekursif (Call Stack)
+                  </td>
+                  <td className="px-5 py-3">{recursiveRes.path.length} tempat</td>
+                  <td className="px-5 py-3">{recursiveRes.visitedCount} destinasi</td>
+                  <td className="px-5 py-3">{recursiveRes.operations.toLocaleString('id-ID')}</td>
+                  <td className="px-5 py-3">{recursiveRes.maxStackDepth}</td>
+                  <td className="px-5 py-3">
+                    {recursiveRes.connected ? `${recursiveRes.totalDistanceKm.toFixed(1)} km` : '-'}
+                  </td>
+                  <td className="px-5 py-3">
+                    {recursiveRes.connected ? `Rp ${totalPackagePrice.toLocaleString('id-ID')}` : '-'}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-8 bg-white p-5 rounded-xl border border-slate-200">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs">
+            <span className="font-semibold text-slate-900">
+              Peta Sebaran & Jalur Kunjungan ({selectedCity})
+            </span>
+            <div className="flex items-center gap-4 text-slate-600">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" /> Titik Awal
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-rose-600" /> Titik Tujuan
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-blue-600" /> Jalur DFS
+              </span>
+            </div>
+          </div>
+
+          <svg
+            viewBox="0 0 640 400"
+            className="w-full h-[410px] bg-slate-50 rounded-lg border border-slate-200"
+          >
+            {backgroundEdges}
+
+            {activeResult?.connected &&
+              activeResult.path.map((nodeId, idx) => {
+                if (idx === activeResult.path.length - 1) return null;
+                const p1 = svgPoints.get(nodeId);
+                const p2 = svgPoints.get(activeResult.path[idx + 1]);
+                if (!p1 || !p2) return null;
+                return (
+                  <line
+                    key={`path-${nodeId}-${activeResult.path[idx + 1]}`}
+                    x1={p1.x}
+                    y1={p1.y}
+                    x2={p2.x}
+                    y2={p2.y}
+                    stroke="#2563eb"
+                    strokeWidth={2.5}
+                  />
+                );
+              })}
+
+            {filteredDestinations.map((d) => {
+              const pt = svgPoints.get(d.id);
+              if (!pt) return null;
+              const isStart = d.id === startId;
+              const isTarget = d.id === targetId;
+              const inPath = pathSet.has(d.id);
+
+              let fill = '#94a3b8';
+              let radius = 3.5;
+              if (inPath) {
+                fill = '#2563eb';
+                radius = 5;
+              }
+              if (isStart) {
+                fill = '#059669';
+                radius = 7;
+              }
+              if (isTarget) {
+                fill = '#e11d48';
+                radius = 7;
+              }
+
+              return (
+                <circle
+                  key={d.id}
+                  cx={pt.x}
+                  cy={pt.y}
+                  r={radius}
+                  fill={fill}
+                  stroke="#ffffff"
+                  strokeWidth={1}
+                >
+                  <title>
+                    #{d.id} {d.name} ({d.category})
+                  </title>
+                </circle>
+              );
+            })}
+          </svg>
+        </div>
+
+        <div className="lg:col-span-4 bg-white p-5 rounded-xl border border-slate-200 flex flex-col max-h-[485px]">
+          <div className="text-xs font-semibold text-slate-900 mb-3">
+            Urutan Paket Wisata ({activeResult?.path.length ?? 0} Pemberhentian)
+          </div>
+
+          {!activeResult?.connected ? (
+            <div className="text-xs text-slate-600 bg-slate-50 p-4 rounded-lg border border-slate-200 leading-relaxed">
+              Kedua lokasi wisata terpisah jarak lebih dari <strong>{radiusKm} km</strong> per
+              langkahnya. Perbesar slider jarak maksimal di atas atau pilih destinasi yang berada
+              dalam satu area kota.
+            </div>
+          ) : (
+            <div className="overflow-y-auto space-y-2.5 pr-1">
+              {activeResult.path.map((id, index) => {
+                const dest = destMap.get(id);
+                if (!dest) return null;
+                return (
+                  <div
+                    key={`${id}-${index}`}
+                    className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 text-xs flex items-start gap-3"
+                  >
+                    <span className="w-6 h-6 rounded-full bg-blue-600 text-white font-semibold flex items-center justify-center shrink-0 tabular-nums">
+                      {index + 1}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold text-slate-900 truncate">{dest.name}</div>
+                      <div className="text-slate-500 mt-0.5">
+                        {dest.city} · {dest.category}
+                      </div>
+                      <div className="text-slate-700 font-medium mt-1 tabular-nums">
+                        Tiket Rp {dest.price.toLocaleString('id-ID')} · Rating {dest.rating}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
