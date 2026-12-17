@@ -9,13 +9,15 @@ interface Props {
 }
 
 export const StepTraceScreen: React.FC<Props> = ({ destinations, radiusKm }) => {
-  const [city, setCity] = useState<string>('Surabaya');
-  const [mode, setMode] = useState<'iterative' | 'recursive'>('iterative');
-
   const cities = useMemo(
     () => Array.from(new Set(destinations.map((d) => d.city))),
     [destinations]
   );
+
+  const [city, setCity] = useState<string>(() =>
+    destinations.some((d) => d.city === 'Surabaya') ? 'Surabaya' : cities[0] || ''
+  );
+  const [mode, setMode] = useState<'iterative' | 'recursive'>('iterative');
 
   const cityDestinations = useMemo(
     () => destinations.filter((d) => d.city === city),
@@ -33,6 +35,9 @@ export const StepTraceScreen: React.FC<Props> = ({ destinations, radiusKm }) => 
     if (list.length >= 2) {
       setStartId(list[0].id);
       setTargetId(list[Math.min(5, list.length - 1)].id);
+    } else if (list.length === 1) {
+      setStartId(list[0].id);
+      setTargetId(list[0].id);
     }
   };
 
@@ -155,14 +160,14 @@ export const StepTraceScreen: React.FC<Props> = ({ destinations, radiusKm }) => 
                   <span className="px-2 py-0.5 border border-slate-300 bg-white text-slate-800 font-semibold rounded-xs">
                     {id}
                   </span>
-                  {(idx < arr.length - 1 || iterSummary.visitedOrder.length > 8) && (
+                  {idx < arr.length - 1 && (
                     <span className="mx-1.5 text-slate-400 font-semibold select-none">--</span>
                   )}
                 </React.Fragment>
               ))}
               {iterSummary.visitedOrder.length > 8 && (
-                <span className="text-slate-500">
-                  +{iterSummary.visitedOrder.length - 8} lainnya
+                <span className="ml-2 text-slate-500">
+                  (+{iterSummary.visitedOrder.length - 8} lainnya)
                 </span>
               )}
             </div>
@@ -182,14 +187,14 @@ export const StepTraceScreen: React.FC<Props> = ({ destinations, radiusKm }) => 
                   <span className="px-2 py-0.5 border border-slate-300 bg-white text-slate-800 font-semibold rounded-xs">
                     {id}
                   </span>
-                  {(idx < arr.length - 1 || recSummary.visitedOrder.length > 8) && (
+                  {idx < arr.length - 1 && (
                     <span className="mx-1.5 text-slate-400 font-semibold select-none">--</span>
                   )}
                 </React.Fragment>
               ))}
               {recSummary.visitedOrder.length > 8 && (
-                <span className="text-slate-500">
-                  +{recSummary.visitedOrder.length - 8} lainnya
+                <span className="ml-2 text-slate-500">
+                  (+{recSummary.visitedOrder.length - 8} lainnya)
                 </span>
               )}
             </div>
@@ -199,7 +204,7 @@ export const StepTraceScreen: React.FC<Props> = ({ destinations, radiusKm }) => 
 
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
         <div className="px-5 py-3 bg-slate-50/70 border-b border-slate-200 text-xs font-semibold text-slate-800">
-          Catatan Langkah Penelusuran (100 langkah pertama)
+          Catatan Langkah Penelusuran (maksimal 100 langkah pertama)
         </div>
         <div className="overflow-x-auto max-h-96">
           <table className="w-full text-left text-xs tabular-nums">
@@ -209,7 +214,7 @@ export const StepTraceScreen: React.FC<Props> = ({ destinations, radiusKm }) => 
                 <th className="px-5 py-3 font-semibold">Status</th>
                 <th className="px-5 py-3 font-semibold">Keterangan</th>
                 <th className="px-5 py-3 font-semibold">Tinggi Stack</th>
-                <th className="px-5 py-3 font-semibold">Antrean Stack</th>
+                <th className="px-5 py-3 font-semibold">Isi Stack</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">

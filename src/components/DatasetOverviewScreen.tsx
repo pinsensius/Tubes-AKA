@@ -81,8 +81,8 @@ export const DatasetOverviewScreen: React.FC<Props> = ({
           </span>
           <input
             type="range"
-            min={5}
-            max={150}
+            min={3}
+            max={160}
             value={radiusKm}
             onChange={(e) => onRadiusChange(Number(e.target.value))}
             className="flex-1 accent-blue-600"

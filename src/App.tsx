@@ -35,13 +35,15 @@ export function App() {
           skipEmptyLines: true,
           complete: (parsed) => {
             const cleaned: Destination[] = parsed.data
-              .filter((row) => row.Place_Id && row.Lat && row.Long)
               .map((row) => {
                 const id = Number(row.Place_Id);
                 let lat = Number(row.Lat);
                 let long = Number(row.Long);
 
-                // Koreksi koordinat Pelabuhan Marina (Ancol) yang melenceng pada dataset asli
+                if (!Number.isFinite(id) || !Number.isFinite(lat) || !Number.isFinite(long)) {
+                  return null;
+                }
+
                 if (id === 9 && lat > 0) {
                   lat = -6.1246;
                   long = 106.8304;
@@ -52,22 +54,28 @@ export function App() {
                   name: row.Place_Name?.trim() || `Destinasi #${row.Place_Id}`,
                   city: row.City?.trim() || 'Lainnya',
                   category: row.Category?.trim() || 'Umum',
-                  price: Number(row.Price) || 0,
-                  rating: Number(row.Rating) || 0,
+                  price: Number.isFinite(Number(row.Price)) ? Number(row.Price) : 0,
+                  rating: Number.isFinite(Number(row.Rating)) ? Number(row.Rating) : 0,
                   lat,
                   long,
                 };
-              });
+              })
+              .filter((item): item is Destination => item !== null);
+
+            if (cleaned.length === 0) {
+              setError('Data destinasi pada tourism_with_id.csv kosong atau tidak valid.');
+              return;
+            }
             setDestinations(cleaned);
           },
+          error: (err: Error) => setError(`Gagal membaca CSV: ${err.message}`),
         });
       })
-      .catch((err) => setError(err.message));
+      .catch((err: Error) => setError(err.message));
   }, []);
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-slate-800">
-      {/* Top Header & Navigasi */}
       <header className="bg-white border-b border-slate-200 sticky top-0 z-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="py-4">
@@ -79,7 +87,6 @@ export function App() {
             </p>
           </div>
 
-          {/* Tab Navigasi Utama */}
           <nav className="flex gap-1 overflow-x-auto -mb-px">
             {MENU_TABS.map((tab) => {
               const isActive = activeScreen === tab.key;
@@ -101,7 +108,6 @@ export function App() {
         </div>
       </header>
 
-      {/* Konten Utama */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
         {error ? (
           <div className="p-4 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-sm">

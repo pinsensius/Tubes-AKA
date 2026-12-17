@@ -43,7 +43,7 @@ export const ReachabilityScreen: React.FC<Props> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-slate-900">
-              Analisis Jangkauan & Klaster Wilayah
+              Analisis Jangkauan dan Klaster Wilayah
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               Melihat semua destinasi yang bisa dikunjungi dari satu titik awal dan pengelompokan
@@ -100,8 +100,8 @@ export const ReachabilityScreen: React.FC<Props> = ({
             </div>
             <input
               type="range"
-              min={5}
-              max={150}
+              min={3}
+              max={160}
               value={radiusKm}
               onChange={(e) => onRadiusChange(Number(e.target.value))}
               className="w-full accent-blue-600 mt-2"
@@ -109,7 +109,7 @@ export const ReachabilityScreen: React.FC<Props> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-2 tabular-nums">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-4 pt-2 tabular-nums">
           <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-lg">
             <div className="text-xs text-slate-500">Total Klaster Terpisah</div>
             <div className="text-lg font-bold text-slate-900 mt-1">
@@ -126,6 +126,12 @@ export const ReachabilityScreen: React.FC<Props> = ({
             <div className="text-xs text-slate-500">Total Operasi</div>
             <div className="text-lg font-bold text-slate-900 mt-1">
               {clusterAnalysis.operations.toLocaleString('id-ID')}
+            </div>
+          </div>
+          <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-lg">
+            <div className="text-xs text-slate-500">Waktu Eksekusi</div>
+            <div className="text-lg font-bold text-slate-900 mt-1">
+              {clusterAnalysis.executionTimeMs.toFixed(3)} ms
             </div>
           </div>
           <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-lg">

@@ -1,125 +1,128 @@
 import type { AdjacencyList, Destination } from '../types/graph';
 import { buildTourismGraph } from './graphBuilder';
+import {
+  dfsIterative,
+  dfsRecursive,
+  fullGraphDfsIterative,
+  fullGraphDfsRecursive,
+} from './dfs';
+
+export type BenchmarkMode = 'full' | 'worst' | 'best';
+
+export interface BenchmarkScenario {
+  count: number;
+  radiusKm: number;
+}
 
 export interface BenchmarkRow {
   scenario: string;
+  mode: BenchmarkMode;
   v: number;
   e: number;
   vPlusE: number;
   radiusKm: number;
-  operations: number;
+  iterativeOps: number;
+  recursiveOps: number;
+  maxStackDepth: number;
   iterativeMs: number;
   recursiveMs: number;
 }
 
-// Penelusuran DFS Iteratif menyeluruh pada graf G = (V, E) untuk mengukur batas atas O(V + E)
-function fullGraphDfsIterative(adjList: AdjacencyList): { timeMs: number; ops: number } {
-  const start = performance.now();
-  const visited = new Set<number>();
-  let ops = 0;
+export const DEFAULT_SCENARIOS: BenchmarkScenario[] = [
+  { count: 50, radiusKm: 15 },
+  { count: 100, radiusKm: 15 },
+  { count: 160, radiusKm: 20 },
+  { count: 230, radiusKm: 25 },
+  { count: 300, radiusKm: 30 },
+  { count: 370, radiusKm: 40 },
+  { count: 437, radiusKm: 50 },
+  { count: 437, radiusKm: 100 },
+  { count: 437, radiusKm: 150 },
+  { count: 437, radiusKm: 720 },
+];
 
-  for (const startNode of adjList.keys()) {
-    ops++; // Evaluasi simpul pada loop utama (total V kali)
-    if (visited.has(startNode)) continue;
-
-    const stack: number[] = [startNode];
-    visited.add(startNode);
-    ops++; // Kunjungan simpul awal komponen
-
-    while (stack.length > 0) {
-      const u = stack.pop()!;
-      const neighbors = adjList.get(u) || [];
-      for (const edge of neighbors) {
-        ops++; // Telusuri setiap sisi pada adjacency list (total 2E kali)
-        if (!visited.has(edge.to)) {
-          visited.add(edge.to);
-          ops++; // Kunjungan simpul baru (total V kali)
-          stack.push(edge.to);
-        }
-      }
+function findHighestDegreeNode(adjList: AdjacencyList): number {
+  let bestId = -1;
+  let maxDeg = -1;
+  for (const [id, edges] of adjList.entries()) {
+    if (edges.length > maxDeg) {
+      maxDeg = edges.length;
+      bestId = id;
     }
   }
-
-  return { timeMs: performance.now() - start, ops };
-}
-
-// Penelusuran DFS Rekursif menyeluruh pada graf G = (V, E)
-function fullGraphDfsRecursive(adjList: AdjacencyList): { timeMs: number; ops: number } {
-  const start = performance.now();
-  const visited = new Set<number>();
-  let ops = 0;
-
-  function visit(u: number) {
-    visited.add(u);
-    ops++; // Kunjungan simpul (total V kali)
-    const neighbors = adjList.get(u) || [];
-    for (const edge of neighbors) {
-      ops++; // Telusuri setiap sisi pada adjacency list (total 2E kali)
-      if (!visited.has(edge.to)) {
-        visit(edge.to);
-      }
-    }
-  }
-
-  for (const startNode of adjList.keys()) {
-    ops++; // Evaluasi simpul pada loop utama (total V kali)
-    if (!visited.has(startNode)) {
-      visit(startNode);
-    }
-  }
-
-  return { timeMs: performance.now() - start, ops };
+  return bestId;
 }
 
 export function runComplexityBenchmark(
   allDestinations: Destination[],
-  iterations = 300
+  options: {
+    scenarios: BenchmarkScenario[];
+    mode: BenchmarkMode;
+    iterations: number;
+  }
 ): BenchmarkRow[] {
-  const scenarios = [
-    { label: 'Skenario 1 (50 V, R=15km)', count: 50, radius: 15 },
-    { label: 'Skenario 2 (100 V, R=15km)', count: 100, radius: 15 },
-    { label: 'Skenario 3 (160 V, R=20km)', count: 160, radius: 20 },
-    { label: 'Skenario 4 (230 V, R=25km)', count: 230, radius: 25 },
-    { label: 'Skenario 5 (300 V, R=30km)', count: 300, radius: 30 },
-    { label: 'Skenario 6 (370 V, R=40km)', count: 370, radius: 40 },
-    { label: 'Skenario 7 (437 V, R=50km)', count: 437, radius: 50 },
-    { label: 'Skenario 8 (437 V, R=100km)', count: 437, radius: 100 },
-    { label: 'Skenario 9 (437 V, R=150km)', count: 437, radius: 150 },
-  ];
-
+  const { scenarios, mode, iterations } = options;
+  const safeIterations = Math.max(10, Math.min(5000, Math.floor(iterations)));
+  const warmupRuns = Math.min(30, Math.max(5, Math.floor(safeIterations / 5)));
   const results: BenchmarkRow[] = [];
 
-  for (const sc of scenarios) {
-    const subset = allDestinations.slice(0, sc.count);
-    const { adjList, vertexCount, edgeCount } = buildTourismGraph(subset, sc.radius);
+  for (let idx = 0; idx < scenarios.length; idx++) {
+    const sc = scenarios[idx];
+    const clampedCount = Math.max(2, Math.min(allDestinations.length, Math.floor(sc.count)));
+    const clampedRadius = Math.max(1, Math.min(720, sc.radiusKm));
+    const subset = allDestinations.slice(0, clampedCount);
+    const { adjList, vertexCount, edgeCount } = buildTourismGraph(subset, clampedRadius);
 
-    // Fase warm-up JIT compiler browser agar pengukuran stabil
-    for (let w = 0; w < 30; w++) {
-      fullGraphDfsIterative(adjList);
-      fullGraphDfsRecursive(adjList);
+    const hubId = findHighestDegreeNode(adjList);
+    const firstNeighborId = adjList.get(hubId)?.[0]?.to ?? hubId;
+    const targetId = mode === 'best' ? firstNeighborId : -1;
+
+    const runIter = () =>
+      mode === 'full'
+        ? fullGraphDfsIterative(adjList)
+        : dfsIterative(adjList, hubId, targetId);
+
+    const runRec = () =>
+      mode === 'full'
+        ? fullGraphDfsRecursive(adjList)
+        : dfsRecursive(adjList, hubId, targetId);
+
+    for (let w = 0; w < warmupRuns; w++) {
+      runIter();
+      runRec();
     }
 
-    let totalIterMs = 0;
-    let totalRecMs = 0;
-    let recordedOps = 0;
+    let lastIterOps = 0;
+    let lastRecOps = 0;
+    let lastMaxStack = 0;
 
-    for (let i = 0; i < iterations; i++) {
-      const iterRes = fullGraphDfsIterative(adjList);
-      const recRes = fullGraphDfsRecursive(adjList);
-      totalIterMs += iterRes.timeMs;
-      totalRecMs += recRes.timeMs;
-      recordedOps = iterRes.ops;
+    const iterStart = performance.now();
+    for (let i = 0; i < safeIterations; i++) {
+      const r = runIter();
+      lastIterOps = r.operations;
+      lastMaxStack = r.maxStackDepth;
     }
+    const iterAvgMs = (performance.now() - iterStart) / safeIterations;
+
+    const recStart = performance.now();
+    for (let i = 0; i < safeIterations; i++) {
+      const r = runRec();
+      lastRecOps = r.operations;
+    }
+    const recAvgMs = (performance.now() - recStart) / safeIterations;
 
     results.push({
-      scenario: sc.label,
+      scenario: `Skenario ${idx + 1} (${vertexCount} V, R=${clampedRadius} km)`,
+      mode,
       v: vertexCount,
       e: edgeCount,
       vPlusE: vertexCount + edgeCount,
-      radiusKm: sc.radius,
-      operations: recordedOps,
-      iterativeMs: Number((totalIterMs / iterations).toFixed(4)),
-      recursiveMs: Number((totalRecMs / iterations).toFixed(4)),
+      radiusKm: clampedRadius,
+      iterativeOps: lastIterOps,
+      recursiveOps: lastRecOps,
+      maxStackDepth: lastMaxStack,
+      iterativeMs: Number(iterAvgMs.toFixed(6)),
+      recursiveMs: Number(recAvgMs.toFixed(6)),
     });
   }
 

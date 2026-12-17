@@ -12,39 +12,56 @@ export function dfsIterative(
   targetId: number
 ): DFSResult {
   const startTime = performance.now();
-  const visited = new Set<number>();
-  const visitedOrder: number[] = [];
-  const parent = new Map<number, number | null>();
-  const stack: Array<{ node: number; from: number | null }> = [{ node: startId, from: null }];
 
-  let operations = 0;
+  if (!adjList.has(startId)) {
+    return {
+      mode: 'iterative',
+      connected: false,
+      path: [],
+      visitedOrder: [],
+      totalDistanceKm: 0,
+      visitedCount: 0,
+      operations: 0,
+      maxStackDepth: 0,
+      executionTimeMs: performance.now() - startTime,
+    };
+  }
+
+  const visited = new Set<number>([startId]);
+  const visitedOrder: number[] = [startId];
+  const parent = new Map<number, number | null>([[startId, null]]);
+  const stack: Array<{ node: number; nextIdx: number }> = [{ node: startId, nextIdx: 0 }];
+
+  let operations = 1;
   let maxStackDepth = 1;
-  let found = false;
+  let found = startId === targetId;
 
-  while (stack.length > 0) {
-    if (stack.length > maxStackDepth) {
-      maxStackDepth = stack.length;
-    }
+  while (!found && stack.length > 0) {
+    const top = stack[stack.length - 1];
+    const neighbors = adjList.get(top.node) || [];
 
-    const { node, from } = stack.pop()!;
-    operations++;
-
-    if (visited.has(node)) continue;
-    visited.add(node);
-    visitedOrder.push(node);
-    parent.set(node, from);
-
-    if (node === targetId) {
-      found = true;
-      break;
-    }
-
-    const neighbors = adjList.get(node) || [];
-    for (const edge of neighbors) {
+    if (top.nextIdx < neighbors.length) {
+      const edge = neighbors[top.nextIdx++];
       operations++;
+
       if (!visited.has(edge.to)) {
-        stack.push({ node: edge.to, from: node });
+        visited.add(edge.to);
+        visitedOrder.push(edge.to);
+        parent.set(edge.to, top.node);
+        stack.push({ node: edge.to, nextIdx: 0 });
+        operations++;
+
+        if (stack.length > maxStackDepth) {
+          maxStackDepth = stack.length;
+        }
+
+        if (edge.to === targetId) {
+          found = true;
+          break;
+        }
       }
+    } else {
+      stack.pop();
     }
   }
 
@@ -71,6 +88,21 @@ export function dfsRecursive(
   targetId: number
 ): DFSResult {
   const startTime = performance.now();
+
+  if (!adjList.has(startId)) {
+    return {
+      mode: 'recursive',
+      connected: false,
+      path: [],
+      visitedOrder: [],
+      totalDistanceKm: 0,
+      visitedCount: 0,
+      operations: 0,
+      maxStackDepth: 0,
+      executionTimeMs: performance.now() - startTime,
+    };
+  }
+
   const visited = new Set<number>();
   const visitedOrder: number[] = [];
   const parent = new Map<number, number | null>([[startId, null]]);
@@ -99,7 +131,7 @@ export function dfsRecursive(
     return false;
   }
 
-  const found = adjList.has(startId) ? traverse(startId, 1) : false;
+  const found = traverse(startId, 1);
   const path = found ? reconstructPath(parent, targetId) : [];
   const totalDistanceKm = calculatePathDistance(adjList, path);
   const executionTimeMs = performance.now() - startTime;
@@ -117,6 +149,91 @@ export function dfsRecursive(
   };
 }
 
+export function fullGraphDfsIterative(adjList: AdjacencyList): {
+  operations: number;
+  maxStackDepth: number;
+  executionTimeMs: number;
+} {
+  const startTime = performance.now();
+  const visited = new Set<number>();
+  let operations = 0;
+  let maxStackDepth = 0;
+
+  for (const startNode of adjList.keys()) {
+    operations++;
+    if (visited.has(startNode)) continue;
+
+    visited.add(startNode);
+    const stack: Array<{ node: number; nextIdx: number }> = [{ node: startNode, nextIdx: 0 }];
+    if (stack.length > maxStackDepth) {
+      maxStackDepth = stack.length;
+    }
+
+    while (stack.length > 0) {
+      const top = stack[stack.length - 1];
+      const neighbors = adjList.get(top.node) || [];
+
+      if (top.nextIdx < neighbors.length) {
+        const edge = neighbors[top.nextIdx++];
+        operations++;
+        if (!visited.has(edge.to)) {
+          visited.add(edge.to);
+          stack.push({ node: edge.to, nextIdx: 0 });
+          if (stack.length > maxStackDepth) {
+            maxStackDepth = stack.length;
+          }
+        }
+      } else {
+        stack.pop();
+      }
+    }
+  }
+
+  return {
+    operations,
+    maxStackDepth,
+    executionTimeMs: performance.now() - startTime,
+  };
+}
+
+export function fullGraphDfsRecursive(adjList: AdjacencyList): {
+  operations: number;
+  maxStackDepth: number;
+  executionTimeMs: number;
+} {
+  const startTime = performance.now();
+  const visited = new Set<number>();
+  let operations = 0;
+  let maxStackDepth = 0;
+
+  function visit(u: number, depth: number) {
+    if (depth > maxStackDepth) {
+      maxStackDepth = depth;
+    }
+    visited.add(u);
+    const neighbors = adjList.get(u) || [];
+    for (const edge of neighbors) {
+      operations++;
+      if (!visited.has(edge.to)) {
+        visit(edge.to, depth + 1);
+      }
+    }
+  }
+
+  for (const startNode of adjList.keys()) {
+    operations++;
+    if (!visited.has(startNode)) {
+      visit(startNode, 1);
+    }
+  }
+
+  return {
+    operations,
+    maxStackDepth,
+    executionTimeMs: performance.now() - startTime,
+  };
+}
+
 export function analyzeClusters(
   adjList: AdjacencyList,
   destMap: Map<number, Destination>,
@@ -128,21 +245,24 @@ export function analyzeClusters(
   let operations = 0;
 
   function collectIterative(startNode: number): number[] {
-    const nodes: number[] = [];
-    const stack: number[] = [startNode];
-    while (stack.length > 0) {
-      const u = stack.pop()!;
-      operations++;
-      if (visited.has(u)) continue;
-      visited.add(u);
-      nodes.push(u);
+    const nodes: number[] = [startNode];
+    visited.add(startNode);
+    const stack: Array<{ node: number; nextIdx: number }> = [{ node: startNode, nextIdx: 0 }];
 
-      const neighbors = adjList.get(u) || [];
-      for (const edge of neighbors) {
+    while (stack.length > 0) {
+      const top = stack[stack.length - 1];
+      const neighbors = adjList.get(top.node) || [];
+
+      if (top.nextIdx < neighbors.length) {
+        const edge = neighbors[top.nextIdx++];
         operations++;
         if (!visited.has(edge.to)) {
-          stack.push(edge.to);
+          visited.add(edge.to);
+          nodes.push(edge.to);
+          stack.push({ node: edge.to, nextIdx: 0 });
         }
+      } else {
+        stack.pop();
       }
     }
     return nodes;
@@ -151,8 +271,6 @@ export function analyzeClusters(
   function collectRecursive(u: number, nodes: number[]) {
     visited.add(u);
     nodes.push(u);
-    operations++;
-
     const neighbors = adjList.get(u) || [];
     for (const edge of neighbors) {
       operations++;
@@ -162,7 +280,6 @@ export function analyzeClusters(
     }
   }
 
-  let clusterIndex = 1;
   for (const nodeId of adjList.keys()) {
     operations++;
     if (visited.has(nodeId)) continue;
@@ -181,7 +298,7 @@ export function analyzeClusters(
     });
 
     clusters.push({
-      clusterId: clusterIndex++,
+      clusterId: 0,
       nodeIds: componentNodes,
       size: componentNodes.length,
       cities: Array.from(citySet),
@@ -189,8 +306,13 @@ export function analyzeClusters(
   }
 
   clusters.sort((a, b) => b.size - a.size);
+  const numberedClusters = clusters.map((cluster, idx) => ({
+    ...cluster,
+    clusterId: idx + 1,
+  }));
+
   return {
-    clusters,
+    clusters: numberedClusters,
     operations,
     executionTimeMs: performance.now() - startTime,
   };
@@ -204,6 +326,8 @@ export function traceDfsExecution(
   maxSteps = 120
 ): TraceStep[] {
   const steps: TraceStep[] = [];
+  if (!adjList.has(startId)) return steps;
+
   const visited = new Set<number>();
 
   const pushStep = (
@@ -224,36 +348,65 @@ export function traceDfsExecution(
   };
 
   if (mode === 'iterative') {
-    const stack: number[] = [startId];
-    pushStep('PUSH_OR_CALL', startId, `Masukkan titik awal #${startId} ke stack`, stack);
+    const stack: Array<{ node: number; nextIdx: number }> = [{ node: startId, nextIdx: 0 }];
+    const stackIds: number[] = [startId];
+    visited.add(startId);
+    pushStep(
+      'VISIT',
+      startId,
+      `Push dan kunjungi titik awal #${startId} (sudah dikunjungi: ${visited.size})`,
+      stackIds
+    );
 
-    while (stack.length > 0 && steps.length < maxSteps) {
-      const u = stack.pop()!;
-      if (visited.has(u)) {
-        pushStep('BACKTRACK', u, `Ambil #${u} dari stack (sudah dikunjungi, lewati)`, stack);
-        continue;
-      }
+    if (startId === targetId) {
+      pushStep('FOUND', startId, `Tujuan #${targetId} ditemukan pada kedalaman stack 1`, stackIds);
+      return steps;
+    }
 
-      visited.add(u);
-      pushStep('VISIT', u, `Kunjungi destinasi #${u} (sudah dicek: ${visited.size})`, stack);
+    let found = false;
+    while (!found && stack.length > 0 && steps.length < maxSteps) {
+      const top = stack[stack.length - 1];
+      const neighbors = adjList.get(top.node) || [];
 
-      if (u === targetId) {
-        pushStep('FOUND', u, `Tujuan #${targetId} ketemu, pencarian selesai`, stack);
-        break;
-      }
-
-      const neighbors = adjList.get(u) || [];
-      for (const edge of neighbors) {
-        if (steps.length >= maxSteps) break;
+      if (top.nextIdx < neighbors.length) {
+        const edge = neighbors[top.nextIdx++];
         if (!visited.has(edge.to)) {
-          stack.push(edge.to);
           pushStep(
             'PUSH_OR_CALL',
             edge.to,
-            `Tetangga #${edge.to} (${edge.distanceKm.toFixed(1)} km) belum dikunjungi, masukkan ke stack`,
-            stack
+            `Tetangga #${edge.to} (${edge.distanceKm.toFixed(1)} km) belum dikunjungi, push ke stack`,
+            stackIds
+          );
+          visited.add(edge.to);
+          stack.push({ node: edge.to, nextIdx: 0 });
+          stackIds.push(edge.to);
+          pushStep(
+            'VISIT',
+            edge.to,
+            `Kunjungi destinasi #${edge.to} (total dikunjungi: ${visited.size})`,
+            stackIds
+          );
+          if (edge.to === targetId) {
+            found = true;
+            pushStep(
+              'FOUND',
+              edge.to,
+              `Tujuan #${targetId} ditemukan pada kedalaman stack ${stackIds.length}`,
+              stackIds
+            );
+          }
+        } else {
+          pushStep(
+            'CHECK_EDGE',
+            edge.to,
+            `Tetangga #${edge.to} (${edge.distanceKm.toFixed(1)} km) sudah dikunjungi, lewati`,
+            stackIds
           );
         }
+      } else {
+        stack.pop();
+        stackIds.pop();
+        pushStep('BACKTRACK', top.node, `Semua tetangga #${top.node} selesai dicek, pop stack`, stackIds);
       }
     }
   } else {
@@ -267,7 +420,7 @@ export function traceDfsExecution(
       pushStep(
         'VISIT',
         u,
-        `Panggil traverse(${u}) untuk mengunjungi destinasi #${u} (total: ${visited.size})`,
+        `Panggil traverse(${u}) dan kunjungi destinasi #${u} (total dikunjungi: ${visited.size})`,
         callStack
       );
 
@@ -276,7 +429,7 @@ export function traceDfsExecution(
         pushStep(
           'FOUND',
           u,
-          `Tujuan #${targetId} ketemu pada kedalaman rekursi ${callStack.length}`,
+          `Tujuan #${targetId} ditemukan pada kedalaman rekursi ${callStack.length}`,
           callStack
         );
         callStack.pop();
@@ -290,22 +443,27 @@ export function traceDfsExecution(
           pushStep(
             'PUSH_OR_CALL',
             edge.to,
-            `Masuk ke cabang tetangga #${edge.to} (${edge.distanceKm.toFixed(1)} km)`,
+            `Masuk rekursi ke tetangga #${edge.to} (${edge.distanceKm.toFixed(1)} km)`,
             callStack
           );
           visitRec(edge.to);
+        } else {
+          pushStep(
+            'CHECK_EDGE',
+            edge.to,
+            `Tetangga #${edge.to} (${edge.distanceKm.toFixed(1)} km) sudah dikunjungi, lewati`,
+            callStack
+          );
         }
       }
 
       callStack.pop();
       if (!found && steps.length < maxSteps) {
-        pushStep('BACKTRACK', u, `Cabang #${u} mentok, kembali ke simpul sebelumnya`, callStack);
+        pushStep('BACKTRACK', u, `Cabang #${u} selesai dicek, kembali dari rekursi`, callStack);
       }
     }
 
-    if (adjList.has(startId)) {
-      visitRec(startId);
-    }
+    visitRec(startId);
   }
 
   return steps;

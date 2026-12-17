@@ -19,7 +19,9 @@ export const RoutePlannerScreen: React.FC<Props> = ({
     [destinations]
   );
 
-  const [selectedCity, setSelectedCity] = useState<string>('Bandung');
+  const [selectedCity, setSelectedCity] = useState<string>(() =>
+    destinations.some((d) => d.city === 'Bandung') ? 'Bandung' : 'Semua Kota'
+  );
   const [activeMode, setActiveMode] = useState<'iterative' | 'recursive'>('iterative');
 
   const filteredDestinations = useMemo(() => {
@@ -41,6 +43,9 @@ export const RoutePlannerScreen: React.FC<Props> = ({
     if (nextList.length >= 2) {
       setStartId(nextList[0].id);
       setTargetId(nextList[Math.min(10, nextList.length - 1)].id);
+    } else if (nextList.length === 1) {
+      setStartId(nextList[0].id);
+      setTargetId(nextList[0].id);
     }
   };
 
@@ -67,10 +72,15 @@ export const RoutePlannerScreen: React.FC<Props> = ({
     return map;
   }, [destinations]);
 
-  const totalPackagePrice = useMemo(() => {
-    if (!activeResult?.connected) return 0;
-    return activeResult.path.reduce((sum, id) => sum + (destMap.get(id)?.price ?? 0), 0);
-  }, [activeResult, destMap]);
+  const iterativePackagePrice = useMemo(() => {
+    if (!iterativeRes?.connected) return 0;
+    return iterativeRes.path.reduce((sum, id) => sum + (destMap.get(id)?.price ?? 0), 0);
+  }, [iterativeRes, destMap]);
+
+  const recursivePackagePrice = useMemo(() => {
+    if (!recursiveRes?.connected) return 0;
+    return recursiveRes.path.reduce((sum, id) => sum + (destMap.get(id)?.price ?? 0), 0);
+  }, [recursiveRes, destMap]);
 
   const svgPoints = useMemo(() => {
     if (filteredDestinations.length === 0) return new Map<number, { x: number; y: number }>();
@@ -263,48 +273,55 @@ export const RoutePlannerScreen: React.FC<Props> = ({
             <table className="w-full text-left text-xs tabular-nums">
               <thead className="border-b border-slate-200 text-slate-500 bg-white">
                 <tr>
-                  <th className="px-5 py-3 font-semibold">Metode DFS</th>
-                  <th className="px-5 py-3 font-semibold">Jumlah Pemberhentian</th>
-                  <th className="px-5 py-3 font-semibold">Simpul Dikunjungi</th>
-                  <th className="px-5 py-3 font-semibold">Total Operasi</th>
-                  <th className="px-5 py-3 font-semibold">Tinggi Stack Maks</th>
-                  <th className="px-5 py-3 font-semibold">Jarak Tempuh</th>
-                  <th className="px-5 py-3 font-semibold">Estimasi Tiket</th>
+                  <th className="px-4 py-3 font-semibold">Metode DFS</th>
+                  <th className="px-4 py-3 font-semibold">Jumlah Pemberhentian</th>
+                  <th className="px-4 py-3 font-semibold">Simpul Dikunjungi</th>
+                  <th className="px-4 py-3 font-semibold">Total Operasi</th>
+                  <th className="px-4 py-3 font-semibold">Tinggi Stack Maks</th>
+                  <th className="px-4 py-3 font-semibold">Waktu (ms)</th>
+                  <th className="px-4 py-3 font-semibold">Jarak Tempuh</th>
+                  <th className="px-4 py-3 font-semibold">Estimasi Tiket</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 <tr className={activeMode === 'iterative' ? 'bg-blue-50/40' : ''}>
-                  <td className="px-5 py-3 font-semibold text-slate-900">
+                  <td className="px-4 py-3 font-semibold text-slate-900">
                     Iteratif (Explicit Stack)
                   </td>
-                  <td className="px-5 py-3">{iterativeRes.path.length} tempat</td>
-                  <td className="px-5 py-3">{iterativeRes.visitedCount} destinasi</td>
-                  <td className="px-5 py-3">{iterativeRes.operations.toLocaleString('id-ID')}</td>
-                  <td className="px-5 py-3">{iterativeRes.maxStackDepth}</td>
-                  <td className="px-5 py-3">
+                  <td className="px-4 py-3">{iterativeRes.path.length} tempat</td>
+                  <td className="px-4 py-3">{iterativeRes.visitedCount} destinasi</td>
+                  <td className="px-4 py-3">{iterativeRes.operations.toLocaleString('id-ID')}</td>
+                  <td className="px-4 py-3">{iterativeRes.maxStackDepth}</td>
+                  <td className="px-4 py-3 text-blue-600 font-medium">
+                    {iterativeRes.executionTimeMs.toFixed(4)}
+                  </td>
+                  <td className="px-4 py-3">
                     {iterativeRes.connected ? `${iterativeRes.totalDistanceKm.toFixed(1)} km` : '-'}
                   </td>
-                  <td className="px-5 py-3">
+                  <td className="px-4 py-3">
                     {iterativeRes.connected
-                      ? `Rp ${iterativeRes.path
-                          .reduce((s, id) => s + (destMap.get(id)?.price ?? 0), 0)
-                          .toLocaleString('id-ID')}`
+                      ? `Rp ${iterativePackagePrice.toLocaleString('id-ID')}`
                       : '-'}
                   </td>
                 </tr>
                 <tr className={activeMode === 'recursive' ? 'bg-blue-50/40' : ''}>
-                  <td className="px-5 py-3 font-semibold text-slate-900">
+                  <td className="px-4 py-3 font-semibold text-slate-900">
                     Rekursif (Call Stack)
                   </td>
-                  <td className="px-5 py-3">{recursiveRes.path.length} tempat</td>
-                  <td className="px-5 py-3">{recursiveRes.visitedCount} destinasi</td>
-                  <td className="px-5 py-3">{recursiveRes.operations.toLocaleString('id-ID')}</td>
-                  <td className="px-5 py-3">{recursiveRes.maxStackDepth}</td>
-                  <td className="px-5 py-3">
+                  <td className="px-4 py-3">{recursiveRes.path.length} tempat</td>
+                  <td className="px-4 py-3">{recursiveRes.visitedCount} destinasi</td>
+                  <td className="px-4 py-3">{recursiveRes.operations.toLocaleString('id-ID')}</td>
+                  <td className="px-4 py-3">{recursiveRes.maxStackDepth}</td>
+                  <td className="px-4 py-3 text-emerald-600 font-medium">
+                    {recursiveRes.executionTimeMs.toFixed(4)}
+                  </td>
+                  <td className="px-4 py-3">
                     {recursiveRes.connected ? `${recursiveRes.totalDistanceKm.toFixed(1)} km` : '-'}
                   </td>
-                  <td className="px-5 py-3">
-                    {recursiveRes.connected ? `Rp ${totalPackagePrice.toLocaleString('id-ID')}` : '-'}
+                  <td className="px-4 py-3">
+                    {recursiveRes.connected
+                      ? `Rp ${recursivePackagePrice.toLocaleString('id-ID')}`
+                      : '-'}
                   </td>
                 </tr>
               </tbody>
@@ -317,7 +334,7 @@ export const RoutePlannerScreen: React.FC<Props> = ({
         <div className="lg:col-span-8 bg-white p-5 rounded-xl border border-slate-200">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs">
             <span className="font-semibold text-slate-900">
-              Peta Sebaran & Jalur Kunjungan ({selectedCity})
+              Peta Sebaran dan Jalur Kunjungan ({selectedCity})
             </span>
             <div className="flex items-center gap-4 text-slate-600">
               <span className="inline-flex items-center gap-1.5">
