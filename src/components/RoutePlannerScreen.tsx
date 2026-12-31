@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Destination } from '../types/graph';
 import { buildTourismGraph } from '../algorithms/graphBuilder';
 import { dfsIterative, dfsRecursive } from '../algorithms/dfs';
@@ -39,6 +39,10 @@ function formatMs(ms: number): string {
   if (ms <= 0) return '< 0.0001';
   return ms < 0.001 ? ms.toFixed(6) : ms.toFixed(4);
 }
+
+const MAP_W = 640;
+const MAP_H = 400;
+const DEFAULT_VIEW = { x: 0, y: 0, w: MAP_W, h: MAP_H };
 
 export const RoutePlannerScreen: React.FC<Props> = ({
   destinations,
@@ -166,6 +170,7 @@ export const RoutePlannerScreen: React.FC<Props> = ({
             stroke="#cbd5e1"
             strokeWidth={0.8}
             strokeOpacity={0.55}
+            vectorEffect="non-scaling-stroke"
           />
         );
       }
@@ -174,6 +179,78 @@ export const RoutePlannerScreen: React.FC<Props> = ({
   }, [graph, svgPoints]);
 
   const pathSet = useMemo(() => new Set(activeResult?.path ?? []), [activeResult]);
+
+  const [mapView, setMapView] = useState(DEFAULT_VIEW);
+  const dragRef = useRef<{ x: number; y: number } | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+
+  const zoomFactor = MAP_W / mapView.w;
+
+  const clampView = (x: number, y: number, w: number) => {
+    const nextW = Math.min(MAP_W, Math.max(16, w));
+    const nextH = nextW * (MAP_H / MAP_W);
+    const maxX = MAP_W - nextW;
+    const maxY = MAP_H - nextH;
+    return {
+      x: Math.min(maxX, Math.max(0, x)),
+      y: Math.min(maxY, Math.max(0, y)),
+      w: nextW,
+      h: nextH,
+    };
+  };
+
+  const zoomBy = (scale: number) => {
+    setMapView((v) => {
+      const nextW = Math.min(MAP_W, Math.max(16, v.w * scale));
+      const nextH = nextW * (MAP_H / MAP_W);
+      const cx = v.x + v.w / 2;
+      const cy = v.y + v.h / 2;
+      return clampView(cx - nextW / 2, cy - nextH / 2, nextW);
+    });
+  };
+
+  const handleFocusPath = () => {
+    if (!activeResult?.connected || activeResult.path.length === 0) return;
+    const pts = activeResult.path
+      .map((id) => svgPoints.get(id))
+      .filter((p): p is { x: number; y: number } => Boolean(p));
+    if (pts.length === 0) return;
+
+    const xs = pts.map((p) => p.x);
+    const ys = pts.map((p) => p.y);
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+
+    const spanX = Math.max(maxX - minX, 12);
+    const spanY = Math.max(maxY - minY, 12);
+    const vw = Math.max(spanX * 2.2, spanY * 2.2 * (MAP_W / MAP_H), 20);
+    const vh = vw * (MAP_H / MAP_W);
+    setMapView(clampView((minX + maxX) / 2 - vw / 2, (minY + maxY) / 2 - vh / 2, vw));
+  };
+
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const scale = e.deltaY < 0 ? 0.8 : 1.25;
+      setMapView((v) => {
+        const nextW = Math.min(MAP_W, Math.max(16, v.w * scale));
+        const nextH = nextW * (MAP_H / MAP_W);
+        const uni = Math.max(v.w / rect.width, v.h / rect.height);
+        const ox = (rect.width - v.w / uni) / 2;
+        const oy = (rect.height - v.h / uni) / 2;
+        const rx = (e.clientX - rect.left - ox) * uni;
+        const ry = (e.clientY - rect.top - oy) * uni;
+        return clampView(v.x + rx - (rx / v.w) * nextW, v.y + ry - (ry / v.h) * nextH, nextW);
+      });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
 
   return (
     <div className="space-y-6">
@@ -371,7 +448,40 @@ export const RoutePlannerScreen: React.FC<Props> = ({
             <span className="font-semibold text-slate-900">
               Peta Sebaran dan Jalur Kunjungan ({selectedCity})
             </span>
-            <div className="flex items-center gap-4 text-slate-600">
+            <div className="flex flex-wrap items-center gap-3 text-slate-600">
+              <div className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={handleFocusPath}
+                  disabled={!activeResult?.connected}
+                  className="px-2 py-0.5 rounded bg-white text-slate-700 hover:text-blue-600 disabled:opacity-40 cursor-pointer"
+                >
+                  Fokus Jalur
+                </button>
+                <button
+                  type="button"
+                  onClick={() => zoomBy(0.75)}
+                  className="px-2 py-0.5 rounded bg-white text-slate-700 hover:text-blue-600 cursor-pointer"
+                  title="Perbesar"
+                >
+                  +
+                </button>
+                <button
+                  type="button"
+                  onClick={() => zoomBy(1.33)}
+                  className="px-2 py-0.5 rounded bg-white text-slate-700 hover:text-blue-600 cursor-pointer"
+                  title="Perkecil"
+                >
+                  −
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMapView(DEFAULT_VIEW)}
+                  className="px-2 py-0.5 rounded bg-white text-slate-700 hover:text-blue-600 cursor-pointer"
+                >
+                  Reset
+                </button>
+              </div>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" /> Titik Awal
               </span>
@@ -385,8 +495,29 @@ export const RoutePlannerScreen: React.FC<Props> = ({
           </div>
 
           <svg
-            viewBox="0 0 640 400"
-            className="w-full h-[410px] bg-slate-50 rounded-lg border border-slate-200"
+            ref={svgRef}
+            viewBox={`${mapView.x} ${mapView.y} ${mapView.w} ${mapView.h}`}
+            className="w-full h-[410px] bg-slate-50 rounded-lg border border-slate-200 cursor-grab active:cursor-grabbing select-none"
+            onMouseDown={(e) => {
+              dragRef.current = { x: e.clientX, y: e.clientY };
+            }}
+            onMouseMove={(e) => {
+              if (!dragRef.current) return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              const dx = e.clientX - dragRef.current.x;
+              const dy = e.clientY - dragRef.current.y;
+              dragRef.current = { x: e.clientX, y: e.clientY };
+              setMapView((v) => {
+                const uni = Math.max(v.w / rect.width, v.h / rect.height);
+                return clampView(v.x - dx * uni, v.y - dy * uni, v.w);
+              });
+            }}
+            onMouseUp={() => {
+              dragRef.current = null;
+            }}
+            onMouseLeave={() => {
+              dragRef.current = null;
+            }}
           >
             {backgroundEdges}
 
@@ -405,6 +536,7 @@ export const RoutePlannerScreen: React.FC<Props> = ({
                     y2={p2.y}
                     stroke="#2563eb"
                     strokeWidth={2.5}
+                    vectorEffect="non-scaling-stroke"
                   />
                 );
               })}
@@ -436,10 +568,10 @@ export const RoutePlannerScreen: React.FC<Props> = ({
                   key={d.id}
                   cx={pt.x}
                   cy={pt.y}
-                  r={radius}
+                  r={radius / zoomFactor}
                   fill={fill}
                   stroke="#ffffff"
-                  strokeWidth={1}
+                  strokeWidth={1 / zoomFactor}
                 >
                   <title>
                     #{d.id} {d.name} ({d.category})
