@@ -22,12 +22,12 @@ export function buildTourismGraph(
   const adjList: AdjacencyList = new Map();
   let edgeCount = 0;
 
-  // 1. Daftarkan seluruh simpul (Vertex)
+  // Daftarkan seluruh simpul maksudnya vertex
   for (const dest of destinations) {
     adjList.set(dest.id, []);
   }
 
-  // 2. Hubungkan dua simpul dengan sisi (Edge) jika jaraknya <= maxRadiusKm
+  // Hubungkan dua simpul dengan sisi atau edge jika jaraknya <= maxRadiusKm
   for (let i = 0; i < destinations.length; i++) {
     for (let j = i + 1; j < destinations.length; j++) {
       const u = destinations[i];
@@ -35,6 +35,7 @@ export function buildTourismGraph(
       const dist = haversineKm(u.lat, u.long, v.lat, v.long);
 
       if (dist <= maxRadiusKm) {
+        //Mengapa ada 2E di kompleksitas worst karena setiap ada edge(hubungan/koneksi antar v) maka akan masuk 2 entry ke adjlist
         adjList.get(u.id)!.push({ to: v.id, distanceKm: dist });
         adjList.get(v.id)!.push({ to: u.id, distanceKm: dist });
         edgeCount++;

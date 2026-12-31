@@ -9,6 +9,37 @@ interface Props {
   onRadiusChange: (r: number) => void;
 }
 
+function measureAvgMs<T>(
+  fn: () => T,
+  minBatchMs = 5,
+  maxRuns = 10_000,
+): { result: T; avgMs: number } {
+  // 1. Ambil hasil asli sekaligus warm-up JIT (dibatasi 1 ms agar graf besar tidak lag)
+  const warmupStart = performance.now();
+  let result = fn();
+  for (let i = 1; i < 20 && performance.now() - warmupStart < 1; i++) {
+    result = fn();
+  }
+
+  // 2. Pengukuran batch adaptif (berhenti saat total >= 5 ms atau mencapai 10.000 putaran)
+  let runs = 0;
+  let elapsed = 0;
+  const start = performance.now();
+
+  while (runs < maxRuns && elapsed < minBatchMs) {
+    result = fn();
+    runs++;
+    elapsed = performance.now() - start;
+  }
+
+  return { result, avgMs: elapsed / runs };
+}
+
+function formatMs(ms: number): string {
+  if (ms <= 0) return '< 0.0001';
+  return ms < 0.001 ? ms.toFixed(6) : ms.toFixed(4);
+}
+
 export const RoutePlannerScreen: React.FC<Props> = ({
   destinations,
   radiusKm,
@@ -54,14 +85,18 @@ export const RoutePlannerScreen: React.FC<Props> = ({
     [filteredDestinations, radiusKm]
   );
 
-  const iterativeRes = useMemo(() => {
-    if (!graph.adjList.has(startId) || !graph.adjList.has(targetId)) return null;
-    return dfsIterative(graph.adjList, startId, targetId);
+  const { result: iterativeRes, avgMs: iterativeAvgMs } = useMemo(() => {
+    if (!graph.adjList.has(startId) || !graph.adjList.has(targetId)) {
+      return { result: null, avgMs: 0 };
+    }
+    return measureAvgMs(() => dfsIterative(graph.adjList, startId, targetId));
   }, [graph, startId, targetId]);
 
-  const recursiveRes = useMemo(() => {
-    if (!graph.adjList.has(startId) || !graph.adjList.has(targetId)) return null;
-    return dfsRecursive(graph.adjList, startId, targetId);
+  const { result: recursiveRes, avgMs: recursiveAvgMs } = useMemo(() => {
+    if (!graph.adjList.has(startId) || !graph.adjList.has(targetId)) {
+      return { result: null, avgMs: 0 };
+    }
+    return measureAvgMs(() => dfsRecursive(graph.adjList, startId, targetId));
   }, [graph, startId, targetId]);
 
   const activeResult = activeMode === 'iterative' ? iterativeRes : recursiveRes;
@@ -293,7 +328,7 @@ export const RoutePlannerScreen: React.FC<Props> = ({
                   <td className="px-4 py-3">{iterativeRes.operations.toLocaleString('id-ID')}</td>
                   <td className="px-4 py-3">{iterativeRes.maxStackDepth}</td>
                   <td className="px-4 py-3 text-blue-600 font-medium">
-                    {iterativeRes.executionTimeMs.toFixed(4)}
+                    {formatMs(iterativeAvgMs)}
                   </td>
                   <td className="px-4 py-3">
                     {iterativeRes.connected ? `${iterativeRes.totalDistanceKm.toFixed(1)} km` : '-'}
@@ -313,7 +348,7 @@ export const RoutePlannerScreen: React.FC<Props> = ({
                   <td className="px-4 py-3">{recursiveRes.operations.toLocaleString('id-ID')}</td>
                   <td className="px-4 py-3">{recursiveRes.maxStackDepth}</td>
                   <td className="px-4 py-3 text-emerald-600 font-medium">
-                    {recursiveRes.executionTimeMs.toFixed(4)}
+                    {formatMs(recursiveAvgMs)}
                   </td>
                   <td className="px-4 py-3">
                     {recursiveRes.connected ? `${recursiveRes.totalDistanceKm.toFixed(1)} km` : '-'}
